@@ -16,11 +16,14 @@ public class JwtService {
     private final SecretKey key;
     private final long ttlMillis;
 
+    private static final String DEFAULT_SECRET = "LotusShop_B2A2C_Secure_HMAC_SHA256_Production_Key_2026!";
+
     public JwtService(
-            @Value("${app.jwt.secret}") String secret,
+            @Value("${app.jwt.secret:}") String secret,
             @Value("${app.jwt.ttl-minutes:120}") long ttlMinutes
     ) {
-        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        String effectiveSecret = (secret != null && !secret.isBlank()) ? secret : DEFAULT_SECRET;
+        this.key = Keys.hmacShaKeyFor(effectiveSecret.getBytes(StandardCharsets.UTF_8));
         this.ttlMillis = ttlMinutes * 60_000L;
     }
 

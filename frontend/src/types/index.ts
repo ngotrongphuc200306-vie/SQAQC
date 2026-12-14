@@ -16,7 +16,8 @@ export type AdminTab =
     | 'orders'
     | 'ambassadors'
     | 'users'
-    | 'gift-requests';
+    | 'gift-requests'
+    | 'profile';
 
 export type ProductCategory =
     | 'Trà & Dưỡng sinh'

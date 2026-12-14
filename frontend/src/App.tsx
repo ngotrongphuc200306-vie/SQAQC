@@ -691,6 +691,13 @@ export function App() {
                 >
                   Người dùng &amp; Quyền
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleAdminTabChange('profile')}
+                  className="transition hover:text-[#7C3AED]"
+                >
+                  Hồ sơ Quản trị
+                </button>
               </div>
             )}
 

@@ -86,6 +86,7 @@ const ADMIN_NAV_ITEMS: {
   { id: 'ambassadors', label: 'Đại sứ & Hoa hồng', icon: Award },
   { id: 'users', label: 'Người dùng', icon: Users },
   { id: 'gift-requests', label: 'Dự án Set Quà', icon: Gift },
+  { id: 'profile', label: 'Hồ sơ', icon: User },
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -425,7 +426,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                             setProfileOpen(false);
                             onAmbassadorTabChange('profile');
                           }}
-                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#374151] transition hover:bg-[#fff3f8] hover:text-[#c81e68]"
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#374151] transition hover:bg-[#ffeef5] hover:text-[#c81e68]"
                         >
                           <User className="h-3.5 w-3.5 text-[#c81e68]" />
                           <span>Hồ sơ Đại sứ</span>
@@ -461,6 +462,18 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                     {userRole === 'ADMIN' && (
                       <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setProfileOpen(false);
+                            onAdminTabChange('profile');
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#374151] transition hover:bg-[#F5F3FF] hover:text-[#6D28D9]"
+                        >
+                          <User className="h-3.5 w-3.5 text-[#7C3AED]" />
+                          <span>Hồ sơ Quản trị</span>
+                        </button>
                         <button
                           type="button"
                           role="menuitem"

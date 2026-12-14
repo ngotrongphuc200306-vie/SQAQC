@@ -109,6 +109,8 @@ export function buildAdminPath(tab: AdminTab): string {
       return '/admin/users';
     case 'gift-requests':
       return '/admin/gift-requests';
+    case 'profile':
+      return '/admin/profile';
   }
 }
 
@@ -173,7 +175,9 @@ export function parseCurrentLocation(): ResolvedRoute {
                 ? 'users'
                 : sub === 'gift-requests' || sub === 'gifts'
                   ? 'gift-requests'
-                  : 'dashboard';
+                  : sub === 'profile'
+                    ? 'profile'
+                    : 'dashboard';
       return {
         zone: 'admin',
         customerTab: 'store',
@@ -249,7 +253,9 @@ export function parseCurrentLocation(): ResolvedRoute {
               ? 'users'
               : sub === 'gift-requests' || sub === 'gifts'
                 ? 'gift-requests'
-                : 'dashboard';
+                : sub === 'profile'
+                  ? 'profile'
+                  : 'dashboard';
     return {
       zone: 'admin',
       customerTab: 'store',
