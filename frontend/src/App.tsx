@@ -512,6 +512,16 @@ export function App() {
                     products={products}
                     vouchers={vouchers}
                     currentUser={currentUser}
+                    onProfileUpdated={async (updated) => {
+                      await loadAllData();
+                      setCurrentUser((prev) =>
+                        prev &&
+                        prev.ambassadorCode &&
+                        prev.ambassadorCode.toLowerCase() === updated.code.toLowerCase()
+                          ? { ...prev, fullName: updated.name, phone: updated.phone }
+                          : prev
+                      );
+                    }}
                     notify={notify}
                   />
                 )}
@@ -633,6 +643,13 @@ export function App() {
                   className="transition hover:text-[#c81e68]"
                 >
                   Góc Tuyển Chọn
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAmbassadorTabChange('profile')}
+                  className="transition hover:text-[#c81e68]"
+                >
+                  Hồ sơ Đại sứ
                 </button>
               </div>
             )}

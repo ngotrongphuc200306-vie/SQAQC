@@ -72,6 +72,7 @@ const AMBASSADOR_NAV_ITEMS: {
   { id: 'ecosystem', label: 'Hệ sinh thái', icon: Orbit },
   { id: 'b2a-impact', label: 'Hiệu quả B2A', icon: BarChart3 },
   { id: 'curated', label: 'Đại sứ CLB', icon: Sparkles },
+  { id: 'profile', label: 'Hồ sơ', icon: User },
 ];
 
 const ADMIN_NAV_ITEMS: {
@@ -417,6 +418,18 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                     {userRole === 'AMBASSADOR' && (
                       <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setProfileOpen(false);
+                            onAmbassadorTabChange('profile');
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#374151] transition hover:bg-[#fff3f8] hover:text-[#c81e68]"
+                        >
+                          <User className="h-3.5 w-3.5 text-[#c81e68]" />
+                          <span>Hồ sơ Đại sứ</span>
+                        </button>
                         <button
                           type="button"
                           role="menuitem"

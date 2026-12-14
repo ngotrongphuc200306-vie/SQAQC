@@ -90,6 +90,8 @@ export function buildAmbassadorPath(tab: AmbassadorTab): string {
       return '/ambassador/b2a-impact';
     case 'curated':
       return '/ambassador/curated';
+    case 'profile':
+      return '/ambassador/profile';
   }
 }
 
@@ -129,6 +131,7 @@ const AMBASSADOR_SEGMENT_MAP: Record<string, AmbassadorTab> = {
   b2a: 'b2a-impact',
   curated: 'curated',
   ambassadors: 'curated',
+  profile: 'profile',
 };
 
 export function parseCurrentLocation(): ResolvedRoute {

@@ -9,6 +9,8 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { api } from '../../api/client';
+import { resolveAmbassadorAvatar } from '../../data/b2aPagesContent';
+import { AmbassadorProfilePage } from '../../pages/AmbassadorProfilePage';
 import { B2AImpactPage } from '../../pages/B2AImpactPage';
 import { EcosystemPage } from '../../pages/EcosystemPage';
 import {
@@ -35,6 +37,7 @@ interface AmbassadorPortalViewProps {
   products: Product[];
   vouchers: Voucher[];
   currentUser: AuthUser;
+  onProfileUpdated?: (updated: Ambassador) => Promise<void> | void;
   notify: (
     type: 'success' | 'error' | 'warning' | 'info',
     title: string,
@@ -49,6 +52,7 @@ export const AmbassadorPortalView: React.FC<AmbassadorPortalViewProps> = ({
   products,
   vouchers,
   currentUser,
+  onProfileUpdated,
   notify,
 }) => {
   const ambassadorCode = useMemo(() => {
@@ -132,6 +136,21 @@ export const AmbassadorPortalView: React.FC<AmbassadorPortalViewProps> = ({
     );
   }
 
+  if (activeTab === 'profile') {
+    return (
+      <AmbassadorProfilePage
+        currentUser={currentUser}
+        dashboard={dashboard}
+        products={products}
+        loading={loading}
+        onRefreshDashboard={() => loadDashboard(ambassadorCode)}
+        onProfileUpdated={onProfileUpdated}
+        onNavigateTab={onTabChange}
+        notify={notify}
+      />
+    );
+  }
+
   if (activeTab === 'b2a-impact') {
     return (
       <B2AImpactPage
@@ -164,7 +183,7 @@ export const AmbassadorPortalView: React.FC<AmbassadorPortalViewProps> = ({
           <div className="flex items-start gap-4">
             {dashboard && (
               <img
-                src={dashboard.ambassador.avatarUrl}
+                src={resolveAmbassadorAvatar(dashboard.ambassador)}
                 alt={dashboard.ambassador.name}
                 className="h-16 w-16 shrink-0 rounded-2xl object-cover ring-2 ring-[#ffce2b]"
               />
