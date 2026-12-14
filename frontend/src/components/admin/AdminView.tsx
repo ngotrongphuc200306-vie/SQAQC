@@ -7,6 +7,7 @@ import {
   RotateCcw,
   ServerCrash,
   ShieldCheck,
+  User,
   X,
 } from 'lucide-react';
 import {
@@ -26,6 +27,7 @@ import { GiftRequestManagement } from './GiftRequestManagement';
 import { OrderManagement } from './OrderManagement';
 import { ProductManagement } from './ProductManagement';
 import { UserManagement } from './UserManagement';
+import { AdminProfileView } from '../profile/AdminProfileView';
 
 interface AdminViewProps {
   activeTab: AdminTab;
@@ -140,6 +142,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
       pageTitle: 'Dự án Set Quà B2A',
       pageSubtitle: 'Yêu cầu thiết kế hộp quà doanh nghiệp, CLB & báo giá dịch vụ',
       badge: giftRequests.length,
+    },
+    {
+      id: 'profile',
+      label: 'Hồ sơ',
+      pageTitle: 'Hồ sơ Quản trị viên',
+      pageSubtitle: 'Không gian cá nhân quản trị, chỉ số vận hành và bảng điều phối nhanh',
     },
   ];
 
@@ -279,6 +287,18 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       <button
                         type="button"
                         role="menuitem"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          onTabChange('profile');
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#374151] transition hover:bg-[#F5F3FF] hover:text-[#6D28D9]"
+                      >
+                        <User className="h-3.5 w-3.5 text-[#7C3AED]" />
+                        <span>Hồ sơ Quản trị</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
                         disabled={isResetting}
                         onClick={() => {
                           setProfileOpen(false);
@@ -366,14 +386,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {/* ==================== FULL-WIDTH CENTERED CONTENT AREA (max-w-7xl) ==================== */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
         {/* Clean Active Page Heading Strip */}
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="font-display text-xl font-bold tracking-[-0.4px] text-[#111827] sm:text-2xl">
-              {activeNav.pageTitle}
-            </h1>
-            <p className="mt-1 text-xs text-[#6B7280] sm:text-sm">{activeNav.pageSubtitle}</p>
+        {activeTab !== 'profile' && (
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 className="font-display text-xl font-bold tracking-[-0.4px] text-[#111827] sm:text-2xl">
+                {activeNav.pageTitle}
+              </h1>
+              <p className="mt-1 text-xs text-[#6B7280] sm:text-sm">{activeNav.pageSubtitle}</p>
+            </div>
           </div>
-        </div>
+        )}
 
         {backendError && (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#fbc7de] bg-[#ffeef5] p-4 text-[#111827]">
@@ -459,6 +481,21 @@ export const AdminView: React.FC<AdminViewProps> = ({
               loading={loading}
               onChanged={onDataChanged}
               notify={notify}
+            />
+          )}
+
+          {activeTab === 'profile' && (
+            <AdminProfileView
+              currentUser={currentUser}
+              summary={summary}
+              products={products}
+              orders={orders}
+              ambassadors={ambassadors}
+              users={users}
+              giftRequests={giftRequests}
+              onNavigateTab={onTabChange}
+              onRequestReset={onRequestReset}
+              isResetting={isResetting}
             />
           )}
         </div>

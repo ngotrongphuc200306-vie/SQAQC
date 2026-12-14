@@ -634,6 +634,13 @@ export function App() {
                 >
                   Góc Tuyển Chọn
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleAmbassadorTabChange('profile')}
+                  className="transition hover:text-[#c81e68]"
+                >
+                  Hồ sơ Đại sứ
+                </button>
               </div>
             )}
 
@@ -673,6 +680,13 @@ export function App() {
                   className="transition hover:text-[#7C3AED]"
                 >
                   Người dùng &amp; Quyền
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAdminTabChange('profile')}
+                  className="transition hover:text-[#7C3AED]"
+                >
+                  Hồ sơ Quản trị
                 </button>
               </div>
             )}

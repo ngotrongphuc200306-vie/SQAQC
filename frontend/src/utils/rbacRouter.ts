@@ -90,6 +90,8 @@ export function buildAmbassadorPath(tab: AmbassadorTab): string {
       return '/ambassador/b2a-impact';
     case 'curated':
       return '/ambassador/curated';
+    case 'profile':
+      return '/ambassador/profile';
   }
 }
 
@@ -107,6 +109,8 @@ export function buildAdminPath(tab: AdminTab): string {
       return '/admin/users';
     case 'gift-requests':
       return '/admin/gift-requests';
+    case 'profile':
+      return '/admin/profile';
   }
 }
 
@@ -129,6 +133,7 @@ const AMBASSADOR_SEGMENT_MAP: Record<string, AmbassadorTab> = {
   b2a: 'b2a-impact',
   curated: 'curated',
   ambassadors: 'curated',
+  profile: 'profile',
 };
 
 export function parseCurrentLocation(): ResolvedRoute {
@@ -170,7 +175,9 @@ export function parseCurrentLocation(): ResolvedRoute {
                 ? 'users'
                 : sub === 'gift-requests' || sub === 'gifts'
                   ? 'gift-requests'
-                  : 'dashboard';
+                  : sub === 'profile'
+                    ? 'profile'
+                    : 'dashboard';
       return {
         zone: 'admin',
         customerTab: 'store',
@@ -246,7 +253,9 @@ export function parseCurrentLocation(): ResolvedRoute {
               ? 'users'
               : sub === 'gift-requests' || sub === 'gifts'
                 ? 'gift-requests'
-                : 'dashboard';
+                : sub === 'profile'
+                  ? 'profile'
+                  : 'dashboard';
     return {
       zone: 'admin',
       customerTab: 'store',

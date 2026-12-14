@@ -6,30 +6,42 @@ import {
   Award,
   Ban,
   Check,
-  CheckCircle2,
   Copy,
   Gift,
+  Leaf,
   LogIn,
   MapPin,
   Package,
   PackageSearch,
-  Phone,
   RefreshCw,
   RotateCcw,
   ShoppingBag,
   Sparkles,
   Tag,
-  TrendingUp,
-  User,
+  Trophy,
   Wallet,
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
 import {
+  DualSegmentBarCard,
+  DualSegmentRow,
+  EmeraldProgressCard,
+  EmeraldProgressRow,
+  HighlightCarouselCard,
+  HighlightSlideItem,
+  SnappyBadgeItem,
+  SnappyBoardFilterBar,
+  SnappyInsightsHeader,
+  SnappyProfileHeader,
+  SnappyPromoBanner,
+} from '../components/profile/SnappyProfilePrimitives';
+import {
   Ambassador,
   AuthUser,
   CartItem,
   CustomerTab,
+  LOTUS_CATEGORIES,
   Order,
   OrderStatus,
   Product,
@@ -60,13 +72,20 @@ interface CustomerProfilePageProps {
   ) => void;
 }
 
-type OrderFilter = 'ALL' | OrderStatus;
+type BoardFilter = 'ALL' | OrderStatus | 'VOUCHERS';
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'LS';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function formatCompactVND(amount: number): string {
+  if (amount >= 1_000_000_000) return `${(amount / 1_000_000_000).toFixed(1)}B`;
+  if (amount >= 1_000_000) return `${(amount / 1_000_000).toFixed(1)}M`;
+  if (amount >= 1_000) return `${Math.round(amount / 1_000)}k`;
+  return `${amount}đ`;
 }
 
 export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
@@ -85,7 +104,7 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
   const [myOrders, setMyOrders] = useState<Order[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<OrderFilter>('ALL');
+  const [boardFilter, setBoardFilter] = useState<BoardFilter>('ALL');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -113,15 +132,8 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
     void loadMyOrders();
   }, [loadMyOrders]);
 
-  const productMap = useMemo(
-    () => new Map(products.map((p) => [p.id, p])),
-    [products]
-  );
-
-  const activeVouchers = useMemo(
-    () => vouchers.filter((v) => v.active),
-    [vouchers]
-  );
+  const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const activeVouchers = useMemo(() => vouchers.filter((v) => v.active), [vouchers]);
 
   const cartStats = useMemo(() => {
     let totalQty = 0;
@@ -142,32 +154,147 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
     };
     let totalSpent = 0;
     let totalSaved = 0;
+    let totalGross = 0;
+
+    const categoryCompletedQty: Record<string, number> = {};
+    const categoryActiveQty: Record<string, number> = {};
+    let totalOrderedQty = 0;
 
     for (const order of myOrders) {
       statusCounts[order.status] = (statusCounts[order.status] ?? 0) + 1;
       if (order.status !== 'CANCELLED') {
         totalSpent += order.finalTotal ?? 0;
         totalSaved += order.discountAmount ?? 0;
+        totalGross += order.subtotal ?? 0;
+      }
+      for (const item of order.items) {
+        const cat = item.productCategory || 'Khác';
+        totalOrderedQty += item.quantity;
+        if (order.status === 'COMPLETED') {
+          categoryCompletedQty[cat] = (categoryCompletedQty[cat] ?? 0) + item.quantity;
+        } else if (order.status !== 'CANCELLED') {
+          categoryActiveQty[cat] = (categoryActiveQty[cat] ?? 0) + item.quantity;
+        }
       }
     }
+
+    const completionRate =
+      myOrders.length > 0 ? Math.round((statusCounts.COMPLETED / myOrders.length) * 100) : 0;
+    const savingRate =
+      totalGross > 0 ? Math.round((totalSaved / totalGross) * 100) : selectedAmbassador?.partnerDiscountRate ?? 0;
 
     return {
       totalOrders: myOrders.length,
       completedCount: statusCounts.COMPLETED,
       totalSpent,
       totalSaved,
+      completionRate,
+      savingRate,
       statusCounts,
+      categoryCompletedQty,
+      categoryActiveQty,
+      totalOrderedQty,
     };
-  }, [myOrders]);
+  }, [myOrders, selectedAmbassador]);
+
+  const dualSegmentRows: DualSegmentRow[] = useMemo(() => {
+    const hasPersonalOrders = insights.totalOrderedQty > 0;
+    return LOTUS_CATEGORIES.map((cat) => {
+      if (hasPersonalOrders) {
+        const comp = insights.categoryCompletedQty[cat] ?? 0;
+        const active = insights.categoryActiveQty[cat] ?? 0;
+        const total = comp + active;
+        const share = Math.round((total / Math.max(1, insights.totalOrderedQty)) * 100);
+        const primaryPct = total > 0 ? Math.round((comp / total) * share) : 0;
+        const secondaryPct = Math.max(0, share - primaryPct);
+        return {
+          id: cat,
+          label: cat,
+          primaryPercent: primaryPct,
+          secondaryPercent: secondaryPct,
+          primaryText: comp > 0 ? `${comp} SP` : undefined,
+          secondaryText: active > 0 ? `${active} SP` : undefined,
+          rightText: `${share}%`,
+        };
+      }
+      // Graceful catalog overview when user has 0 orders yet
+      const inCat = products.filter((p) => p.category === cat);
+      const inStock = inCat.filter((p) => p.stock > 5).length;
+      const lowStock = inCat.length - inStock;
+      const share = products.length > 0 ? Math.round((inCat.length / products.length) * 100) : 33;
+      const primaryPct = inCat.length > 0 ? Math.round((inStock / inCat.length) * share) : 0;
+      const secondaryPct = Math.max(0, share - primaryPct);
+      return {
+        id: cat,
+        label: cat,
+        primaryPercent: primaryPct,
+        secondaryPercent: secondaryPct,
+        primaryText: `${inStock}`,
+        secondaryText: lowStock > 0 ? `${lowStock}` : undefined,
+        rightText: `${inCat.length} SP`,
+      };
+    });
+  }, [insights, products]);
+
+  const progressRows: EmeraldProgressRow[] = useMemo(() => {
+    const total = Math.max(1, insights.totalOrders);
+    return [
+      {
+        id: 'completed',
+        label: 'Đơn hoàn thành',
+        percent: insights.totalOrders > 0 ? Math.round((insights.statusCounts.COMPLETED / total) * 100) : 0,
+        rightText: `${insights.statusCounts.COMPLETED} đơn`,
+      },
+      {
+        id: 'shipping',
+        label: 'Đang vận chuyển',
+        percent: insights.totalOrders > 0 ? Math.round((insights.statusCounts.SHIPPING / total) * 100) : 0,
+        rightText: `${insights.statusCounts.SHIPPING} đơn`,
+      },
+      {
+        id: 'pending',
+        label: 'Chờ xác nhận',
+        percent: insights.totalOrders > 0 ? Math.round((insights.statusCounts.PENDING / total) * 100) : 0,
+        rightText: `${insights.statusCounts.PENDING} đơn`,
+      },
+    ];
+  }, [insights]);
+
+  const highlightSlides: HighlightSlideItem[] = useMemo(
+    () => [
+      {
+        id: 'completion',
+        eyebrow: 'Tỷ lệ giao dịch thành công',
+        label: insights.totalOrders > 0 ? 'Đơn hoàn thành' : 'Sẵn sàng đặt đơn',
+        value: `${insights.completionRate}%`,
+        subtext: `${insights.completedCount}/${insights.totalOrders} đơn hàng`,
+      },
+      {
+        id: 'vouchers',
+        eyebrow: 'Ví ưu đãi LotusShop',
+        label: 'Voucher khả dụng',
+        value: `${activeVouchers.length}`,
+        subtext: 'Áp dụng trực tiếp khi thanh toán',
+      },
+      {
+        id: 'ambassador',
+        eyebrow: 'Đại sứ đồng hành',
+        label: selectedAmbassador ? selectedAmbassador.name : 'Chưa gắn mã',
+        value: selectedAmbassador ? `-${selectedAmbassador.partnerDiscountRate}%` : '0%',
+        subtext: selectedAmbassador ? selectedAmbassador.code : 'Chọn Đại sứ để nhận ưu đãi',
+      },
+    ],
+    [insights, activeVouchers.length, selectedAmbassador]
+  );
 
   const filteredOrders = useMemo(() => {
-    if (statusFilter === 'ALL') return myOrders;
-    return myOrders.filter((o) => o.status === statusFilter);
-  }, [myOrders, statusFilter]);
+    if (boardFilter === 'ALL' || boardFilter === 'VOUCHERS') return myOrders;
+    return myOrders.filter((o) => o.status === boardFilter);
+  }, [myOrders, boardFilter]);
 
   const handleCopyVoucher = async (code: string) => {
     try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
+      if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(code);
       }
       setCopiedCode(code);
@@ -183,7 +310,6 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
   const handleReorder = (order: Order) => {
     let addedCount = 0;
     let unavailableCount = 0;
-
     for (const item of order.items) {
       if (!item.productId) {
         unavailableCount += 1;
@@ -197,7 +323,6 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
       onAddToCart(liveProd, 1);
       addedCount += 1;
     }
-
     if (addedCount === 0) {
       notify(
         'warning',
@@ -234,226 +359,37 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
     }
   };
 
-  const renderRightWalletRail = () => (
-    <aside className="space-y-5">
-      {/* Current Cart Snapshot */}
-      <div className="rounded-[24px] bg-[#f7f7f9] p-5 ring-1 ring-[#ecebf0]">
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#5e27f7]">
-            <ShoppingBag className="h-4 w-4" />
-            Giỏ hàng hiện tại
-          </span>
-          <span className="rounded-full bg-[#ffce2b] px-2.5 py-0.5 text-xs font-bold text-[#14121a]">
-            {cartStats.totalQty} sản phẩm
-          </span>
-        </div>
-
-        <p className="mt-3 font-display text-2xl font-medium text-[#14121a]">
-          {formatVND(cartStats.totalAmount)}
-        </p>
-        <p className="mt-1 text-xs text-[#6f6d78]">
-          {cartStats.totalQty > 0
-            ? 'Tạm tính trước khi áp dụng mã ưu đãi & đối tác.'
-            : 'Chưa có sản phẩm nào trong giỏ hàng của bạn.'}
-        </p>
-
-        <div className="mt-4 flex flex-wrap gap-2">
-          {onOpenCart && (
-            <button
-              type="button"
-              onClick={onOpenCart}
-              className="btn-dark-pill flex-1 justify-center !py-2.5 !text-xs"
-            >
-              <span>Mở giỏ hàng</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onNavigateTab('products')}
-            className="btn-outline-pill flex-1 justify-center !py-2.5 !text-xs"
-          >
-            <span>Thêm sản phẩm</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Active Ambassador Card */}
-      <div className="rounded-[24px] bg-white p-5 ring-1 ring-[#ecebf0] shadow-sm">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#ff559d]">
-          <Award className="h-4 w-4" />
-          <span>Đại sứ đồng hành</span>
-        </div>
-
-        {selectedAmbassador ? (
-          <div className="mt-3 space-y-3">
-            <div className="flex items-center gap-3">
-              <img
-                src={selectedAmbassador.avatarUrl}
-                alt={selectedAmbassador.name}
-                className="h-11 w-11 rounded-2xl object-cover ring-2 ring-[#ff6bab]"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-display text-sm font-semibold text-[#14121a]">
-                  {selectedAmbassador.name}
-                </p>
-                <p className="font-mono text-xs font-bold text-[#5e27f7]">
-                  {selectedAmbassador.code} • Giảm {selectedAmbassador.partnerDiscountRate}%
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('ambassadors')}
-              className="w-full rounded-[12px] bg-[#ffeef5] px-3 py-2 text-xs font-semibold text-[#d42672] transition hover:bg-[#fcd5e6]"
-            >
-              Xem bộ sưu tập Đại sứ chọn
-            </button>
-          </div>
-        ) : (
-          <div className="mt-3 space-y-3">
-            <p className="text-xs leading-relaxed text-[#6f6d78]">
-              Chọn một Đại sứ Xanh để tự động nhận ưu đãi đối tác khi đặt mua sản phẩm Sen hoặc Set Quà.
-            </p>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('ambassadors')}
-              className="btn-outline-pill w-full justify-center !py-2 !text-xs"
-            >
-              <span>Chọn Đại sứ đồng hành</span>
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Active Vouchers Wallet */}
-      <div className="rounded-[24px] bg-white p-5 ring-1 ring-[#ecebf0] shadow-sm">
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#14121a]">
-            <Tag className="h-4 w-4 text-[#5e27f7]" />
-            Ví ưu đãi khả dụng
-          </span>
-          <span className="rounded-full bg-[#f3eeff] px-2.5 py-0.5 text-[11px] font-semibold text-[#5e27f7]">
-            {activeVouchers.length} mã
-          </span>
-        </div>
-
-        {activeVouchers.length > 0 ? (
-          <div className="mt-3.5 space-y-2.5">
-            {activeVouchers.map((voucher) => {
-              const isCopied = copiedCode === voucher.code;
-              return (
-                <div
-                  key={voucher.id}
-                  className="rounded-[16px] bg-[#f7f7f9] p-3 ring-1 ring-[#ecebf0]"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-lg bg-[#0d0b14] px-2.5 py-1 font-mono text-xs font-bold text-[#ffce2b]">
-                      {voucher.code}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyVoucher(voucher.code)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-[#14121a] ring-1 ring-[#e2e1e8] transition hover:border-[#5e27f7] hover:text-[#5e27f7]"
-                    >
-                      {isCopied ? (
-                        <>
-                          <Check className="h-3 w-3 text-emerald-600" />
-                          <span>Đã chép</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3" />
-                          <span>Chép mã</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                  <p className="mt-2 text-xs leading-relaxed text-[#6f6d78]">
-                    {voucher.description}
-                  </p>
-                  <p className="mt-1 text-[11px] font-medium text-[#5e27f7]">
-                    {voucher.minOrderAmount > 0
-                      ? `Đơn tối thiểu ${formatVND(voucher.minOrderAmount)}`
-                      : 'Áp dụng cho mọi đơn hàng'}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="mt-3 text-xs text-[#6f6d78]">
-            Hiện chưa có mã ưu đãi nào đang kích hoạt.
-          </p>
-        )}
-      </div>
-    </aside>
-  );
-
   /* ==================== GUEST VIEW ==================== */
   if (!currentUser) {
     return (
-      <div className="space-y-8 py-2">
-        <div className="grid gap-6 lg:grid-cols-12">
-          <section className="relative overflow-hidden rounded-[28px] bg-[#f7f7f9] p-6 sm:p-9 lg:col-span-8">
-            <div className="inline-flex items-center gap-2 rounded-full bg-white px-3.5 py-1.5 text-xs font-medium text-[#5e27f7] shadow-sm">
-              <User className="h-3.5 w-3.5 text-[#ff559d]" />
-              <span>Hồ sơ Khách hàng &amp; Thống kê Mua sắm</span>
-            </div>
+      <div className="space-y-6 py-2">
+        <SnappyPromoBanner
+          badgeLabel="LOTUS MEMBER"
+          message="Đăng nhập để mở khóa hồ sơ mua sắm cá nhân, thống kê chi tiêu và đặt lại đơn trong 1 chạm."
+          actionLabel="Đăng nhập ngay"
+          onAction={onRequestLogin}
+        />
 
-            <h1 className="mt-4 font-display text-[clamp(28px,4vw,46px)] font-light leading-[1.14] tracking-[-1.4px] text-[#14121a]">
-              Không Gian Cá Nhân Hóa
-              <br />
-              Cho Trải Nghiệm Mua Sắm Sen
+        <div className="rounded-[26px] border border-[#ECEBF0] bg-white p-6 sm:p-10">
+          <div className="max-w-2xl">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#ECEBF0] bg-[#FAFAFC] px-3.5 py-1.5 text-xs font-medium text-[#5e27f7]">
+              <Sparkles className="h-3.5 w-3.5 text-[#ff559d]" />
+              <span>Hồ sơ Khách hàng LotusShop</span>
+            </div>
+            <h1 className="mt-4 font-display text-3xl font-bold tracking-tight text-[#14121a] sm:text-4xl">
+              Không gian cá nhân hóa cho trải nghiệm mua sắm Sen
             </h1>
-
-            <p className="mt-3.5 max-w-2xl text-sm leading-relaxed text-[#6f6d78] sm:text-[15px]">
-              Đăng nhập tài khoản khách hàng để xem tổng chi tiêu, mức ưu đãi đã tiết kiệm, theo dõi
-              hành trình từng đơn hàng và đặt lại sản phẩm yêu thích chỉ với một chạm.
+            <p className="mt-3 text-sm leading-relaxed text-[#6f6d78]">
+              Theo dõi hành trình đơn hàng, tổng chi tiêu, ưu đãi đã tiết kiệm và kho voucher khả dụng
+              trong một bảng hồ sơ trực quan.
             </p>
-
-            <div className="mt-6 grid gap-3 sm:grid-cols-3">
-              <div className="rounded-[20px] bg-white p-4 ring-1 ring-[#ecebf0]">
-                <TrendingUp className="h-5 w-5 text-[#5e27f7]" />
-                <p className="mt-2.5 font-display text-sm font-semibold text-[#14121a]">
-                  Thống kê chi tiêu thực
-                </p>
-                <p className="mt-1 text-xs leading-relaxed text-[#6f6d78]">
-                  Tổng hợp số đơn hoàn thành và khoản tiết kiệm từ mã ưu đãi.
-                </p>
-              </div>
-              <div className="rounded-[20px] bg-white p-4 ring-1 ring-[#ecebf0]">
-                <RotateCcw className="h-5 w-5 text-[#ff559d]" />
-                <p className="mt-2.5 font-display text-sm font-semibold text-[#14121a]">
-                  Mua lại trong 1 chạm
-                </p>
-                <p className="mt-1 text-xs leading-relaxed text-[#6f6d78]">
-                  Thêm nhanh các sản phẩm từng mua vào giỏ theo tồn kho hiện tại.
-                </p>
-              </div>
-              <div className="rounded-[20px] bg-white p-4 ring-1 ring-[#ecebf0]">
-                <Wallet className="h-5 w-5 text-[#fa7921]" />
-                <p className="mt-2.5 font-display text-sm font-semibold text-[#14121a]">
-                  Ví ưu đãi &amp; Đại sứ
-                </p>
-                <p className="mt-1 text-xs leading-relaxed text-[#6f6d78]">
-                  Lưu trữ mã khuyến mãi đang mở và mã Đại sứ đồng hành.
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-7 flex flex-wrap items-center gap-3">
+            <div className="mt-6 flex flex-wrap items-center gap-3">
               {onRequestLogin && (
-                <button
-                  type="button"
-                  onClick={onRequestLogin}
-                  className="btn-violet"
-                >
+                <button type="button" onClick={onRequestLogin} className="btn-violet">
                   <LogIn className="h-4 w-4" />
-                  <span>Đăng nhập / Đăng ký tài khoản</span>
+                  <span>Đăng nhập / Đăng ký</span>
                 </button>
               )}
-
               <button
                 type="button"
                 onClick={() => onNavigateTab('lookup')}
@@ -462,258 +398,360 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
                 <PackageSearch className="h-4 w-4 text-[#5e27f7]" />
                 <span>Tra cứu đơn bằng SĐT</span>
               </button>
-
               <button
                 type="button"
                 onClick={() => onNavigateTab('products')}
                 className="btn-outline-pill"
               >
-                <Sparkles className="h-4 w-4 text-[#ff559d]" />
+                <ShoppingBag className="h-4 w-4 text-[#10B981]" />
                 <span>Khám phá Cửa hàng Sen</span>
               </button>
             </div>
-          </section>
-
-          <div className="lg:col-span-4">{renderRightWalletRail()}</div>
+          </div>
         </div>
       </div>
     );
   }
 
-  /* ==================== AUTHENTICATED VIEW ==================== */
-  return (
-    <div className="space-y-8 py-2">
-      {/* 1. Profile Hero Card */}
-      <section className="rounded-[28px] bg-gradient-to-br from-[#5e27f7] via-[#4c1ae1] to-[#3d12c6] p-6 text-white shadow-lg sm:p-8">
-        <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-          <div className="flex items-center gap-4 sm:gap-5">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[22px] bg-[#ffce2b] font-display text-2xl font-bold text-[#14121a] shadow-md sm:h-20 sm:w-20">
-              {getInitials(currentUser.fullName || currentUser.username)}
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold text-[#ffce2b]">
-                  <Sparkles className="h-3 w-3" />
-                  Thành viên Lotus Shop
-                </span>
-                <span className="rounded-full bg-[#ff6bab] px-2.5 py-0.5 text-[11px] font-semibold text-white">
-                  {currentUser.role}
-                </span>
-              </div>
-              <h1 className="mt-2 truncate font-display text-2xl font-medium tracking-tight text-white sm:text-3xl">
-                {currentUser.fullName}
-              </h1>
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/80">
-                <span>@{currentUser.username}</span>
-                {currentUser.phone && (
-                  <span className="inline-flex items-center gap-1">
-                    <Phone className="h-3.5 w-3.5 text-[#ffce2b]" />
-                    {currentUser.phone}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
+  /* ==================== AUTHENTICATED CUSTOMER SNAPPY PROFILE ==================== */
+  const badges: SnappyBadgeItem[] = [
+    {
+      id: 'member',
+      icon: <Trophy className="h-3.5 w-3.5 text-[#F59E0B]" />,
+      label: insights.totalSpent >= 1_000_000 ? 'Thành viên Sen Vàng' : 'Thành viên Lotus Shop',
+    },
+    {
+      id: 'role',
+      icon: <Leaf className="h-3.5 w-3.5 text-[#10B981]" />,
+      label: 'Khách hàng Sống Xanh',
+    },
+    {
+      id: 'vouchers',
+      icon: <Tag className="h-3.5 w-3.5 text-[#7C3AED]" />,
+      label: `${activeVouchers.length} Voucher khả dụng`,
+    },
+    {
+      id: 'gift',
+      icon: <Gift className="h-3.5 w-3.5 text-[#EC4899]" />,
+      label: 'Quà tặng Sen thiết kế',
+    },
+    ...(selectedAmbassador
+      ? [
+          {
+            id: 'ambassador',
+            icon: <Award className="h-3.5 w-3.5 text-[#EC4899]" />,
+            label: `Đại sứ ${selectedAmbassador.code} (-${selectedAmbassador.partnerDiscountRate}%)`,
+          },
+        ]
+      : []),
+  ];
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => onNavigateTab('products')}
-              className="inline-flex items-center gap-2 rounded-[13px] bg-white px-4 py-2.5 text-xs font-semibold text-[#14121a] shadow-sm transition hover:bg-[#ffce2b]"
-            >
-              <ShoppingBag className="h-4 w-4 text-[#5e27f7]" />
-              <span>Mua sắm tiếp</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('gift-service')}
-              className="inline-flex items-center gap-2 rounded-[13px] border border-white/25 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-white/20"
-            >
-              <Gift className="h-4 w-4 text-[#ffce2b]" />
-              <span>Đặt Set Quà</span>
-            </button>
-            {onOpenCart && (
+  return (
+    <div className="space-y-6 py-2">
+      {/* 1. Top Subtle Lavender Banner */}
+      <SnappyPromoBanner
+        badgeLabel="MEMBER"
+        message={
+          selectedAmbassador
+            ? `Đang kích hoạt ưu đãi Đại sứ ${selectedAmbassador.name} (-${selectedAmbassador.partnerDiscountRate}%) cho đơn hàng tiếp theo`
+            : `Bạn đang có ${activeVouchers.length} mã ưu đãi khả dụng — áp dụng ngay khi đặt mua sản phẩm Sen`
+        }
+        actionLabel={cartStats.totalQty > 0 ? `Mở giỏ hàng (${cartStats.totalQty})` : 'Mua sắm tiếp'}
+        onAction={() => (cartStats.totalQty > 0 && onOpenCart ? onOpenCart() : onNavigateTab('products'))}
+      />
+
+      {/* 2. Profile Hero + 3 Stepped Vertical KPI Bars */}
+      <SnappyProfileHeader
+        name={currentUser.fullName}
+        initials={getInitials(currentUser.fullName || currentUser.username)}
+        avatarGradientClass="from-[#FDE68A] via-[#FBCFE8] to-[#DDD6FE]"
+        verifiedColorClass="bg-[#3B82F6]"
+        onEditOrQuickAction={() => onNavigateTab('gift-service')}
+        quickActionTitle="Đặt Set Quà Sen thiết kế riêng"
+        inlineStats={[
+          { value: insights.totalOrders, label: 'Đơn đã đặt' },
+          { value: activeVouchers.length, label: 'Ưu đãi khả dụng' },
+          { label: `@${currentUser.username}` },
+          ...(currentUser.phone ? [{ label: currentUser.phone }] : []),
+        ]}
+        badges={badges}
+        kpiBars={[
+          {
+            id: 'orders',
+            label: 'Đơn đã đặt',
+            value: insights.totalOrders,
+            sublabel: `${insights.completedCount} hoàn thành`,
+            trendText: `${insights.completionRate}% xong`,
+            trendDirection: insights.completedCount > 0 ? 'up' : 'neutral',
+            tone: 'blue',
+            heightClass: 'min-h-[152px] sm:min-h-[164px]',
+            onClick: () => setBoardFilter('ALL'),
+          },
+          {
+            id: 'cart',
+            label: 'Giỏ hàng',
+            value: cartStats.totalQty,
+            sublabel: formatCompactVND(cartStats.totalAmount),
+            trendText: cartStats.totalQty > 0 ? 'Sẵn sàng' : 'Trống',
+            trendDirection: cartStats.totalQty > 0 ? 'up' : 'neutral',
+            tone: 'purple',
+            heightClass: 'min-h-[128px] sm:min-h-[138px]',
+            showArrow: true,
+            onClick: () => (onOpenCart ? onOpenCart() : onNavigateTab('products')),
+          },
+          {
+            id: 'saved',
+            label: 'Tiết kiệm',
+            value: formatCompactVND(insights.totalSaved),
+            sublabel: `Chi: ${formatCompactVND(insights.totalSpent)}`,
+            trendText: `+${insights.savingRate}%`,
+            trendDirection: 'up',
+            tone: 'emerald',
+            heightClass: 'min-h-[186px] sm:min-h-[204px]',
+            onClick: () => setBoardFilter('VOUCHERS'),
+          },
+        ]}
+      />
+
+      {/* 3. Main 2-Column Snappy Split: Left Insights (4 cols) + Right Activity Board (8 cols) */}
+      <div className="grid grid-cols-1 gap-7 pt-1 lg:grid-cols-12">
+        {/* Left Insights Column */}
+        <aside className="space-y-4 lg:col-span-4">
+          <SnappyInsightsHeader
+            title="Thống kê Mua sắm"
+            subtitle="Tổng hợp dữ liệu cá nhân • Cập nhật thời gian thực"
+          />
+
+          <DualSegmentBarCard
+            title={
+              insights.totalOrderedQty > 0
+                ? 'Danh mục đã mua'
+                : 'Cơ cấu danh mục cửa hàng'
+            }
+            primaryLegend={insights.totalOrderedQty > 0 ? 'Hoàn thành' : 'Còn nhiều'}
+            secondaryLegend={insights.totalOrderedQty > 0 ? 'Đang xử lý' : 'Sắp hết'}
+            rows={dualSegmentRows}
+          />
+
+          <EmeraldProgressCard title="Tiến độ đơn hàng" rows={progressRows} />
+
+          <HighlightCarouselCard slides={highlightSlides} />
+        </aside>
+
+        {/* Right Board Column */}
+        <section className="lg:col-span-8">
+          <SnappyBoardFilterBar
+            title="Hoạt động & Đơn hàng"
+            activeTabId={boardFilter}
+            onTabChange={(id) => setBoardFilter(id as BoardFilter)}
+            tabs={[
+              { id: 'ALL', label: 'Tất cả', count: myOrders.length },
+              { id: 'PENDING', label: 'Chờ xác nhận', count: insights.statusCounts.PENDING },
+              { id: 'SHIPPING', label: 'Đang giao', count: insights.statusCounts.SHIPPING },
+              { id: 'COMPLETED', label: 'Hoàn thành', count: insights.statusCounts.COMPLETED },
+              { id: 'CANCELLED', label: 'Đã hủy', count: insights.statusCounts.CANCELLED },
+              { id: 'VOUCHERS', label: 'Ví ưu đãi', count: activeVouchers.length },
+            ]}
+            rightAction={
               <button
                 type="button"
-                onClick={onOpenCart}
-                className="inline-flex items-center gap-2 rounded-[13px] bg-[#0d0b14] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#1e1a2b]"
+                onClick={() => void loadMyOrders()}
+                disabled={loadingOrders}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#ECEBF0] bg-white px-3 py-1.5 text-xs font-medium text-[#374151] transition hover:border-[#7C3AED] hover:text-[#6D28D9] disabled:opacity-50"
               >
-                <span>Giỏ hàng ({cartStats.totalQty})</span>
+                <RefreshCw className={`h-3.5 w-3.5 ${loadingOrders ? 'animate-spin' : ''}`} />
+                <span>Làm mới</span>
               </button>
-            )}
-          </div>
-        </div>
-      </section>
+            }
+          />
 
-      {/* 2. Snappy Shopping Insights (4 Real KPI Cards) */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-[24px] bg-[#ffce2b] p-5 text-[#14121a] shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider opacity-75">
-              Tổng đơn đã đặt
-            </span>
-            <Package className="h-4 w-4 opacity-75" />
-          </div>
-          <p className="mt-3 font-display text-3xl font-semibold tracking-tight">
-            {insights.totalOrders}
-          </p>
-          <p className="mt-1 text-xs opacity-80">
-            Đơn gắn với tài khoản @{currentUser.username}
-          </p>
-        </div>
-
-        <div className="rounded-[24px] bg-[#f7f7f9] p-5 text-[#14121a] ring-1 ring-[#ecebf0]">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#6f6d78]">
-              Đơn hoàn thành
-            </span>
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-          </div>
-          <p className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#14121a]">
-            {insights.completedCount}
-          </p>
-          <p className="mt-1 text-xs text-[#6f6d78]">
-            {insights.statusCounts.PENDING > 0
-              ? `${insights.statusCounts.PENDING} đơn đang chờ xác nhận`
-              : 'Đã giao dịch thành công'}
-          </p>
-        </div>
-
-        <div className="rounded-[24px] bg-[#f7f7f9] p-5 text-[#14121a] ring-1 ring-[#ecebf0]">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#6f6d78]">
-              Tổng giá trị mua sắm
-            </span>
-            <TrendingUp className="h-4 w-4 text-[#5e27f7]" />
-          </div>
-          <p className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#5e27f7]">
-            {formatVND(insights.totalSpent)}
-          </p>
-          <p className="mt-1 text-xs text-[#6f6d78]">Tính trên các đơn không hủy</p>
-        </div>
-
-        <div className="rounded-[24px] bg-[#ff6bab] p-5 text-white shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-white/90">
-              Ưu đãi đã tiết kiệm
-            </span>
-            <Wallet className="h-4 w-4 text-white/90" />
-          </div>
-          <p className="mt-3 font-display text-3xl font-semibold tracking-tight">
-            {formatVND(insights.totalSaved)}
-          </p>
-          <p className="mt-1 text-xs text-white/90">Từ voucher &amp; mã Đại sứ</p>
-        </div>
-      </section>
-
-      {/* 3. Main Split: Personal Orders (8 cols) + Wallet Rail (4 cols) */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        <section className="space-y-4 lg:col-span-8">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[22px] bg-[#f7f7f9] p-4 ring-1 ring-[#ecebf0]">
-            <div>
-              <h2 className="font-display text-xl font-medium text-[#14121a]">
-                Lịch sử đơn hàng cá nhân
-              </h2>
-              <p className="text-xs text-[#6f6d78]">
-                Hiển thị {filteredOrders.length} / {myOrders.length} đơn hàng
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void loadMyOrders()}
-              disabled={loadingOrders}
-              className="inline-flex items-center gap-1.5 rounded-[12px] bg-white px-3 py-2 text-xs font-semibold text-[#14121a] ring-1 ring-[#e2e1e8] transition hover:border-[#5e27f7] hover:text-[#5e27f7] disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loadingOrders ? 'animate-spin' : ''}`} />
-              <span>Làm mới</span>
-            </button>
-          </div>
-
-          {/* Status Filter Pills */}
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                { id: 'ALL', label: 'Tất cả', count: myOrders.length },
-                { id: 'PENDING', label: 'Chờ xác nhận', count: insights.statusCounts.PENDING },
-                { id: 'SHIPPING', label: 'Đang giao', count: insights.statusCounts.SHIPPING },
-                { id: 'COMPLETED', label: 'Hoàn thành', count: insights.statusCounts.COMPLETED },
-                { id: 'CANCELLED', label: 'Đã hủy', count: insights.statusCounts.CANCELLED },
-              ] as { id: OrderFilter; label: string; count: number }[]
-            ).map((pill) => {
-              const active = statusFilter === pill.id;
-              return (
-                <button
-                  key={pill.id}
-                  type="button"
-                  onClick={() => setStatusFilter(pill.id)}
-                  className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
-                    active
-                      ? 'bg-[#0d0b14] text-white shadow-sm'
-                      : 'bg-[#f7f7f9] text-[#6f6d78] ring-1 ring-[#ecebf0] hover:bg-white hover:text-[#14121a]'
-                  }`}
-                >
-                  <span>{pill.label}</span>
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                      active ? 'bg-white/20 text-white' : 'bg-white text-[#14121a]'
-                    }`}
+          {/* VOUCHERS & WALLET BOARD TAB */}
+          {boardFilter === 'VOUCHERS' ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {activeVouchers.map((voucher) => {
+                const isCopied = copiedCode === voucher.code;
+                return (
+                  <article
+                    key={voucher.id}
+                    className="flex flex-col justify-between rounded-2xl border border-[#ECEBF0] bg-white p-4 transition hover:border-[#D4D2E0] hover:shadow-md"
                   >
-                    {pill.count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F3ECFF] text-[#7C3AED]">
+                            <Tag className="h-4 w-4" />
+                          </span>
+                          <div>
+                            <p className="font-mono text-xs font-bold text-[#14121a]">
+                              #{voucher.code}
+                            </p>
+                            <p className="text-[11px] text-[#6f6d78]">
+                              {voucher.discountType === 'PERCENT'
+                                ? `Giảm ${voucher.discountValue}%`
+                                : `Giảm ${formatVND(voucher.discountValue)}`}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyVoucher(voucher.code)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F7F9] text-[#14121a] transition hover:bg-[#14121a] hover:text-white"
+                          title="Sao chép mã ưu đãi"
+                        >
+                          {isCopied ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
 
-          {/* Orders List */}
-          {loadingOrders ? (
-            <div className="space-y-4">
-              {Array.from({ length: 2 }).map((_, idx) => (
+                      <div className="mt-3 flex h-28 flex-col justify-between rounded-xl bg-gradient-to-br from-[#F3ECFF] via-[#FDF2F8] to-[#FEF9C3] p-4">
+                        <span className="w-fit rounded-full bg-white/90 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#6D28D9]">
+                          Voucher LotusShop
+                        </span>
+                        <p className="font-display text-2xl font-bold text-[#14121a]">
+                          {voucher.discountType === 'PERCENT'
+                            ? `-${voucher.discountValue}%`
+                            : `-${formatCompactVND(voucher.discountValue)}`}
+                        </p>
+                      </div>
+
+                      <h3 className="mt-3 text-sm font-bold text-[#14121a] line-clamp-1">
+                        {voucher.description}
+                      </h3>
+                      <p className="mt-1 text-xs text-[#6f6d78]">
+                        {voucher.minOrderAmount > 0
+                          ? `Áp dụng cho đơn từ ${formatVND(voucher.minOrderAmount)}`
+                          : 'Áp dụng cho mọi đơn hàng Sen'}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyVoucher(voucher.code)}
+                      className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#14121a] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#5e27f7]"
+                    >
+                      {isCopied ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-[#ffce2b]" />
+                          <span>Đã sao chép mã</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>Sao chép mã {voucher.code}</span>
+                        </>
+                      )}
+                    </button>
+                  </article>
+                );
+              })}
+
+              {/* Ambassador Card inside Wallet Grid */}
+              <article className="flex flex-col justify-between rounded-2xl border border-[#ECEBF0] bg-white p-4 transition hover:border-[#D4D2E0] hover:shadow-md">
+                <div>
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FFE4EF] text-[#DB2777]">
+                      <Award className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <p className="text-xs font-bold text-[#14121a]">#ĐạiSứĐồngHành</p>
+                      <p className="text-[11px] text-[#6f6d78]">Ưu đãi đối tác B2A2C</p>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex h-28 items-center gap-3 rounded-xl bg-[#FFF1F7] p-4">
+                    {selectedAmbassador ? (
+                      <>
+                        <img
+                          src={selectedAmbassador.avatarUrl}
+                          alt={selectedAmbassador.name}
+                          className="h-14 w-14 rounded-full object-cover ring-2 ring-white"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate font-display text-sm font-bold text-[#14121a]">
+                            {selectedAmbassador.name}
+                          </p>
+                          <p className="font-mono text-xs font-semibold text-[#DB2777]">
+                            {selectedAmbassador.code} • -{selectedAmbassador.partnerDiscountRate}%
+                          </p>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="text-xs leading-relaxed text-[#6f6d78]">
+                        Chọn một Đại sứ Xanh để tự động nhận ưu đãi đối tác khi thanh toán đơn hàng.
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('products')}
+                  className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#ECEBF0] bg-[#FAFAFC] px-3 py-2 text-xs font-semibold text-[#14121a] transition hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                >
+                  <Wallet className="h-3.5 w-3.5" />
+                  <span>{selectedAmbassador ? 'Mua sắm với mã ưu đãi' : 'Khám phá Cửa hàng Sen'}</span>
+                </button>
+              </article>
+            </div>
+          ) : loadingOrders ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {Array.from({ length: 4 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="h-44 animate-pulse rounded-[24px] bg-[#f7f7f9] p-5 ring-1 ring-[#ecebf0]"
+                  className="h-72 animate-pulse rounded-2xl border border-[#ECEBF0] bg-[#F7F7F9]"
                 />
               ))}
             </div>
           ) : ordersError ? (
-            <div className="rounded-[24px] border border-[#fbc7de] bg-[#ffeef5] p-6 text-center">
+            <div className="rounded-2xl border border-[#fbc7de] bg-[#ffeef5] p-6 text-center">
               <p className="text-sm font-semibold text-[#14121a]">{ordersError}</p>
               <button
                 type="button"
                 onClick={() => void loadMyOrders()}
-                className="btn-dark-pill mt-4 !py-2 !px-4 !text-xs"
+                className="btn-dark-pill mt-4 !px-4 !py-2 !text-xs"
               >
                 Thử tải lại
               </button>
             </div>
           ) : filteredOrders.length === 0 ? (
-            <div className="rounded-[24px] border border-dashed border-[#d8d6e2] bg-[#f7f7f9] px-6 py-12 text-center">
+            <div className="rounded-2xl border border-dashed border-[#D8D6E2] bg-[#FAFAFC] px-6 py-12 text-center">
               <Package className="mx-auto h-10 w-10 text-[#9e9ca8]" />
-              <h3 className="mt-3 font-display text-lg font-medium text-[#14121a]">
+              <h3 className="mt-3 font-display text-base font-bold text-[#14121a]">
                 {myOrders.length === 0
                   ? 'Bạn chưa có đơn hàng nào'
                   : 'Không có đơn hàng ở trạng thái này'}
               </h3>
               <p className="mt-1 text-xs text-[#6f6d78]">
                 {myOrders.length === 0
-                  ? 'Khám phá bộ sưu tập sản phẩm Sen để đặt đơn đầu tiên hoặc tra cứu đơn cũ bằng số điện thoại.'
-                  : 'Chọn "Tất cả" để xem toàn bộ lịch sử mua sắm của bạn.'}
+                  ? 'Khám phá bộ sưu tập sản phẩm Sen để đặt đơn đầu tiên hoặc xem ví ưu đãi của bạn.'
+                  : 'Chọn "Tất cả" để xem toàn bộ lịch sử đơn hàng cá nhân.'}
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-2.5">
                 {myOrders.length === 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('products')}
-                    className="btn-violet !py-2.5 !px-4 !text-xs"
-                  >
-                    Mua sắm ngay
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('products')}
+                      className="btn-violet !px-4 !py-2 !text-xs"
+                    >
+                      Mua sắm ngay
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBoardFilter('VOUCHERS')}
+                      className="btn-outline-pill !px-4 !py-2 !text-xs"
+                    >
+                      Xem ví ưu đãi ({activeVouchers.length})
+                    </button>
+                  </>
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setStatusFilter('ALL')}
-                    className="btn-dark-pill !py-2 !px-4 !text-xs"
+                    onClick={() => setBoardFilter('ALL')}
+                    className="btn-dark-pill !px-4 !py-2 !text-xs"
                   >
                     Xem tất cả đơn
                   </button>
@@ -721,117 +759,119 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
               </div>
             </div>
           ) : (
-            <div className="space-y-4">
+            /* 2-Column Visual Order Cards Grid (Snappy "Recent Posts" Style) */
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {filteredOrders.map((order) => {
                 const statusMeta = ORDER_STATUS_META[order.status];
+                const leadItem = order.items[0];
+                const extraCount = Math.max(0, order.items.length - 1);
                 return (
                   <article
                     key={order.id}
-                    className="rounded-[24px] bg-white p-5 ring-1 ring-[#ecebf0] shadow-sm transition hover:ring-[#d6d3e3]"
+                    className="flex flex-col justify-between rounded-2xl border border-[#ECEBF0] bg-white p-4 transition hover:border-[#D4D2E0] hover:shadow-md"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#f0eff5] pb-4">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-bold text-[#14121a]">
-                            {order.orderCode}
+                    <div>
+                      {/* Card Top Row: Tag icon + #OrderCode + Date + Quick Reorder Icon */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F3ECFF] text-[#6D28D9]">
+                            <Package className="h-4 w-4" />
                           </span>
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusMeta.badgeClass}`}
-                          >
-                            <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} />
-                            {statusMeta.label}
-                          </span>
-                          {order.voucherCode && (
-                            <span className="rounded-full bg-[#f3eeff] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#5e27f7]">
-                              {order.voucherCode}
-                            </span>
-                          )}
-                          {order.ambassadorCode && (
-                            <span className="rounded-full bg-[#ffeef5] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#d42672]">
-                              {order.ambassadorCode}
-                            </span>
-                          )}
+                          <div className="min-w-0">
+                            <p className="truncate font-mono text-xs font-bold text-[#14121a]">
+                              #{order.orderCode}
+                            </p>
+                            <p className="truncate text-[11px] text-[#6f6d78]">
+                              {formatDateTime(order.createdAt)}
+                            </p>
+                          </div>
                         </div>
-                        <p className="mt-1 text-xs text-[#6f6d78]">
-                          Đặt lúc {formatDateTime(order.createdAt)}
-                        </p>
-                        {order.customerAddress && (
-                          <p className="mt-1 inline-flex items-center gap-1 text-xs text-[#6f6d78]">
-                            <MapPin className="h-3.5 w-3.5 shrink-0 text-[#5e27f7]" />
-                            <span>{order.customerAddress}</span>
-                          </p>
+
+                        <button
+                          type="button"
+                          onClick={() => handleReorder(order)}
+                          title="Mua lại sản phẩm trong đơn này"
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F7F7F9] text-[#374151] transition hover:bg-[#14121a] hover:text-white"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      {/* Visual Product Preview Banner */}
+                      <div className="relative mt-3 h-36 overflow-hidden rounded-xl bg-[#F5F5F7]">
+                        <img
+                          src={leadItem?.productImageUrl || FALLBACK_PRODUCT_IMAGE}
+                          alt={leadItem?.productName || order.orderCode}
+                          onError={(e) => {
+                            const img = e.currentTarget;
+                            if (img.src !== FALLBACK_PRODUCT_IMAGE) {
+                              img.src = FALLBACK_PRODUCT_IMAGE;
+                            }
+                          }}
+                          className="h-full w-full object-cover transition duration-500 hover:scale-105"
+                        />
+                        <span
+                          className={`absolute left-2.5 top-2.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-semibold shadow-sm backdrop-blur-sm ${statusMeta.badgeClass}`}
+                        >
+                          <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} />
+                          {statusMeta.label}
+                        </span>
+                        {extraCount > 0 && (
+                          <span className="absolute bottom-2.5 right-2.5 rounded-full bg-[#14121a]/80 px-2.5 py-0.5 text-[10.5px] font-semibold text-white backdrop-blur-sm">
+                            +{extraCount} SP khác
+                          </span>
                         )}
                       </div>
 
-                      <div className="text-right">
-                        <p className="text-[11px] font-medium text-[#6f6d78]">Thành tiền</p>
-                        <p className="font-display text-xl font-semibold text-[#14121a]">
+                      {/* Title & Subtitle */}
+                      <h3 className="mt-3 line-clamp-1 font-display text-sm font-bold text-[#14121a]">
+                        {leadItem ? leadItem.productName : `Đơn hàng ${order.orderCode}`}
+                      </h3>
+                      <p className="mt-1 line-clamp-1 text-xs text-[#6f6d78]">
+                        {order.customerAddress ? (
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="h-3 w-3 shrink-0 text-[#7C3AED]" />
+                            {order.customerAddress}
+                          </span>
+                        ) : (
+                          `${order.items.length} sản phẩm trong đơn`
+                        )}
+                      </p>
+                    </div>
+
+                    {/* Footer Price & Actions */}
+                    <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-[#F2F1F6] pt-3">
+                      <div>
+                        <p className="font-display text-base font-bold text-[#14121a]">
                           {formatVND(order.finalTotal)}
                         </p>
                         {order.discountAmount > 0 && (
-                          <p className="text-[11px] font-medium text-emerald-700">
-                            Đã giảm {formatVND(order.discountAmount)}
+                          <p className="text-[10.5px] font-medium text-emerald-600">
+                            Tiết kiệm {formatVND(order.discountAmount)}
                           </p>
                         )}
                       </div>
-                    </div>
 
-                    {/* Items */}
-                    <div className="mt-4 space-y-2.5">
-                      {order.items.map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex items-center justify-between gap-3 rounded-[16px] bg-[#f7f7f9] p-2.5"
-                        >
-                          <div className="flex min-w-0 items-center gap-3">
-                            <img
-                              src={item.productImageUrl || FALLBACK_PRODUCT_IMAGE}
-                              alt={item.productName}
-                              onError={(e) => {
-                                const img = e.currentTarget;
-                                if (img.src !== FALLBACK_PRODUCT_IMAGE) {
-                                  img.src = FALLBACK_PRODUCT_IMAGE;
-                                }
-                              }}
-                              className="h-11 w-11 shrink-0 rounded-xl object-cover bg-white"
-                            />
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-semibold text-[#14121a] sm:text-sm">
-                                {item.productName}
-                              </p>
-                              <p className="text-[11px] text-[#6f6d78]">
-                                {formatVND(item.unitPrice)} × {item.quantity}
-                              </p>
-                            </div>
-                          </div>
-                          <span className="shrink-0 text-xs font-bold text-[#14121a]">
-                            {formatVND(item.lineTotal)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Order Actions */}
-                    <div className="mt-4 flex flex-wrap items-center justify-end gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => handleReorder(order)}
-                        className="inline-flex items-center gap-1.5 rounded-[12px] bg-[#f7f7f9] px-3.5 py-2 text-xs font-semibold text-[#14121a] ring-1 ring-[#e2e1e8] transition hover:border-[#5e27f7] hover:bg-white hover:text-[#5e27f7]"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        <span>Mua lại</span>
-                      </button>
-
-                      {order.status === 'PENDING' && (
+                      <div className="flex items-center gap-1.5">
+                        {order.status === 'PENDING' && (
+                          <button
+                            type="button"
+                            onClick={() => setCancelTarget(order)}
+                            className="inline-flex items-center gap-1 rounded-full bg-[#FFE4EF] px-2.5 py-1.5 text-[11px] font-semibold text-[#C81E68] transition hover:bg-[#FBCFE3]"
+                          >
+                            <Ban className="h-3 w-3" />
+                            <span>Hủy</span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => setCancelTarget(order)}
-                          className="inline-flex items-center gap-1.5 rounded-[12px] bg-[#ffeef5] px-3.5 py-2 text-xs font-semibold text-[#d42672] transition hover:bg-[#fcd5e6]"
+                          onClick={() => handleReorder(order)}
+                          className="inline-flex items-center gap-1 rounded-full bg-[#14121a] px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#5e27f7]"
                         >
-                          <Ban className="h-3.5 w-3.5" />
-                          <span>Hủy đơn</span>
+                          <span>Mua lại</span>
+                          <ArrowRight className="h-3 w-3" />
                         </button>
-                      )}
+                      </div>
                     </div>
                   </article>
                 );
@@ -839,65 +879,63 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
             </div>
           )}
         </section>
-
-        <div className="lg:col-span-4">{renderRightWalletRail()}</div>
       </div>
 
-      {/* Portal Cancel Confirmation Modal */}
+      {/* Cancel Order Confirmation Modal */}
       {cancelTarget &&
-        typeof document !== 'undefined' &&
         createPortal(
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#100d1c]/55 p-4 backdrop-blur-sm"
-            role="dialog"
-            aria-modal="true"
-            onClick={() => !cancelling && setCancelTarget(null)}
-          >
-            <div
-              className="w-full max-w-md rounded-[28px] bg-white p-6 shadow-[0_28px_80px_rgba(0,0,0,0.22)]"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex items-start gap-3.5">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#ffeef5] text-[#ff559d]">
+          <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#0d0b14]/55 p-4 backdrop-blur-sm">
+            <div className="w-full max-w-md rounded-[26px] bg-white p-6 shadow-2xl ring-1 ring-[#ecebf0]">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#ffeef5] text-[#c81e68]">
                     <AlertTriangle className="h-5 w-5" />
                   </div>
                   <div>
-                    <h3 className="font-display text-base font-medium text-[#14121a]">
-                      Xác nhận hủy đơn {cancelTarget.orderCode}?
+                    <h3 className="font-display text-lg font-semibold text-[#14121a]">
+                      Hủy đơn hàng {cancelTarget.orderCode}?
                     </h3>
-                    <p className="mt-1.5 text-sm leading-relaxed text-[#6f6d78]">
-                      Đơn hàng đang chờ xác nhận sẽ chuyển sang trạng thái Đã hủy và tự động hoàn lại tồn kho sản phẩm.
+                    <p className="text-xs text-[#6f6d78]">
+                      Thao tác này không thể hoàn tác sau khi xác nhận.
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setCancelTarget(null)}
-                  disabled={cancelling}
-                  aria-label="Đóng hộp thoại hủy đơn"
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[#f5f5f7] text-[#14121a] transition hover:bg-[#0d0b14] hover:text-white"
+                  onClick={() => !cancelling && setCancelTarget(null)}
+                  className="rounded-full p-1.5 text-[#6f6d78] transition hover:bg-[#f7f7f9] hover:text-[#14121a]"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="mt-6 flex items-center justify-end gap-2.5">
+              <div className="mt-4 rounded-2xl bg-[#f7f7f9] p-3.5 text-xs text-[#3a3745]">
+                <p>
+                  Tổng giá trị đơn: <strong>{formatVND(cancelTarget.finalTotal)}</strong>
+                </p>
+                <p className="mt-1 text-[#6f6d78]">
+                  Tồn kho của {cancelTarget.items.length} sản phẩm trong đơn sẽ được hoàn lại tự
+                  động.
+                </p>
+              </div>
+
+              <div className="mt-5 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setCancelTarget(null)}
                   disabled={cancelling}
-                  className="btn-outline-pill !py-2 !px-4 !text-sm"
+                  onClick={() => setCancelTarget(null)}
+                  className="btn-outline-pill !px-4 !py-2 !text-xs"
                 >
                   Giữ lại đơn
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleConfirmCancel()}
                   disabled={cancelling}
-                  className="rounded-[13px] bg-[#ff559d] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#e63e87] disabled:opacity-60"
+                  onClick={() => void handleConfirmCancel()}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#c81e68] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#a61654] disabled:opacity-50"
                 >
-                  {cancelling ? 'Đang hủy...' : 'Xác nhận hủy đơn'}
+                  <Ban className="h-3.5 w-3.5" />
+                  <span>{cancelling ? 'Đang hủy...' : 'Xác nhận hủy đơn'}</span>
                 </button>
               </div>
             </div>

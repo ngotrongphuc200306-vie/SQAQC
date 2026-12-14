@@ -11,6 +11,7 @@ import {
 import { api } from '../../api/client';
 import { B2AImpactPage } from '../../pages/B2AImpactPage';
 import { EcosystemPage } from '../../pages/EcosystemPage';
+import { AmbassadorProfileView } from '../profile/AmbassadorProfileView';
 import {
   Ambassador,
   AmbassadorDashboard,
@@ -112,6 +113,21 @@ export const AmbassadorPortalView: React.FC<AmbassadorPortalViewProps> = ({
     else if (targetTab === 'products') onTabChange('curated');
     else onTabChange('overview');
   };
+
+  if (activeTab === 'profile') {
+    return (
+      <AmbassadorProfileView
+        currentUser={currentUser}
+        ambassador={ownAmbassadorProfile}
+        dashboard={dashboard}
+        curatedProducts={curatedProducts}
+        loading={loading}
+        onRefresh={() => void loadDashboard(ambassadorCode)}
+        onCopyCode={handleCopyCode}
+        onNavigateTab={onTabChange}
+      />
+    );
+  }
 
   // Dedicated B2A Ecosystem & B2A Impact views strictly inside Ambassador Portal
   if (activeTab === 'ecosystem') {

@@ -9,14 +9,15 @@ export type CustomerTab =
     | 'gift-service'
     | 'lookup'
     | 'profile';
-export type AmbassadorTab = 'overview' | 'orders' | 'ecosystem' | 'b2a-impact' | 'curated';
+export type AmbassadorTab = 'overview' | 'orders' | 'ecosystem' | 'b2a-impact' | 'curated' | 'profile';
 export type AdminTab =
     | 'dashboard'
     | 'products'
     | 'orders'
     | 'ambassadors'
     | 'users'
-    | 'gift-requests';
+    | 'gift-requests'
+    | 'profile';
 
 export type ProductCategory =
     | 'Trà & Dưỡng sinh'
